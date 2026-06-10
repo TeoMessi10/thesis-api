@@ -1,31 +1,40 @@
 """
 Thesis — RAG-spike
-Indexerar en kvartalsrapport (PDF) och svarar på frågor med källhänvisningar.
+Indexerar en kvartalsrapport (PDF) till Supabase och svarar på frågor med
+källhänvisningar. Chunks + embeddings lagras i tabellen `chunks` och
+vektorsökningen sker i databasen via RPC-funktionen `match_chunks`.
 
 Körning: python rag.py
 """
 
 import os
-import pickle
 import re
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Optional
 
-import numpy as np
 import pdfplumber
 from dotenv import load_dotenv
 from openai import OpenAI
 from anthropic import Anthropic
+from supabase import create_client, Client
 
 # ---------- Setup ----------
 load_dotenv()
 
 openai_client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
 anthropic_client = Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
+supabase: Client = create_client(
+    os.environ["SUPABASE_URL"],
+    os.environ["SUPABASE_KEY"],
+)
 
 PDF_PATH = Path("volvo_q3.pdf")
-CACHE_PATH = Path("embeddings.pkl")
+
+# Vilket bolag denna spike indexerar
+COMPANY_TICKER = "VOLV-B"
+DOCUMENT_TITLE = "Volvo — Q3 Report"
+DOCUMENT_TYPE = "quarterly_report"
 
 # Tuning-parametrar — bra defaults
 CHUNK_SIZE_TOKENS = 400     # ungefär — vi använder ord som proxy
@@ -33,16 +42,18 @@ CHUNK_OVERLAP_TOKENS = 100
 TOP_K = 10                # hur många chunks vi skickar till LLM
 EMBED_MODEL = "text-embedding-3-small"
 CLAUDE_MODEL = "claude-sonnet-4-5"
+INSERT_BATCH = 100        # hur många chunks vi skickar per insert till Supabase
 
 
 # ---------- Datatyper ----------
 @dataclass
 class Chunk:
     """En textbit + metadata."""
-    chunk_id: int
     page: int
     text: str
+    chunk_id: int = 0
     embedding: Optional[list[float]] = None
+    similarity: Optional[float] = None
 
 
 # ---------- PDF-parsing ----------
@@ -141,12 +152,6 @@ def embed_chunks(chunks: list[Chunk]) -> list[Chunk]:
 
 
 # ---------- Similarity search ----------
-def cosine_similarity(a: list[float], b: list[float]) -> float:
-    """Cosinus-likhet mellan två vektorer."""
-    a_arr = np.array(a)
-    b_arr = np.array(b)
-    return float(np.dot(a_arr, b_arr) / (np.linalg.norm(a_arr) * np.linalg.norm(b_arr)))
-
 def translate_query_to_english(query: str) -> str:
     """
     Översätter frågan till engelska före retrieval, eftersom de flesta
@@ -161,14 +166,30 @@ def translate_query_to_english(query: str) -> str:
     return response.content[0].text.strip()
 
 
-def find_relevant_chunks(query: str, chunks: list[Chunk], top_k: int = TOP_K) -> list[Chunk]:
-    """Hittar de top_k chunks som är mest relevanta för frågan.
-    Översätter frågan till engelska först för bättre matchning mot engelska rapporter."""
+def find_relevant_chunks(query: str, company_id: str, top_k: int = TOP_K) -> list[Chunk]:
+    """Hittar de top_k mest relevanta chunksen för frågan via pgvector i databasen.
+    Översätter frågan till engelska först för bättre matchning mot engelska rapporter.
+    Själva likhetsberäkningen sker i Postgres genom RPC-funktionen `match_chunks`."""
     search_query = translate_query_to_english(query)
     query_embedding = embed_text(search_query)
-    scored = [(cosine_similarity(query_embedding, c.embedding), c) for c in chunks]
-    scored.sort(key=lambda x: x[0], reverse=True)
-    return [c for _, c in scored[:top_k]]
+
+    response = supabase.rpc(
+        "match_chunks",
+        {
+            "query_embedding": query_embedding,
+            "match_count": top_k,
+            "filter_company_id": company_id,
+        },
+    ).execute()
+
+    return [
+        Chunk(
+            page=row["page_number"],
+            text=row["chunk_text"],
+            similarity=row.get("similarity"),
+        )
+        for row in response.data
+    ]
 
 
 # ---------- Q&A med Claude ----------
@@ -204,13 +225,84 @@ Svara på svenska med sidcitat."""
     return response.content[0].text
 
 
+# ---------- Databas ----------
+def get_company_id(ticker: str) -> str:
+    """Hämtar company_id för en ticker. Bolaget måste redan finnas (seedas separat)."""
+    response = supabase.table("companies").select("id").eq("ticker", ticker).execute()
+    if not response.data:
+        raise ValueError(
+            f"❌ Hittade inget bolag med ticker '{ticker}'. Kör seed-skriptet först."
+        )
+    return response.data[0]["id"]
+
+
+def get_or_create_document(company_id: str) -> str:
+    """Hämtar (eller skapar) dokument-raden för rapporten vi indexerar.
+    Chunks länkas både till bolaget och till dokumentet för spårbarhet."""
+    existing = (
+        supabase.table("documents")
+        .select("id")
+        .eq("company_id", company_id)
+        .eq("title", DOCUMENT_TITLE)
+        .execute()
+    )
+    if existing.data:
+        return existing.data[0]["id"]
+
+    response = (
+        supabase.table("documents")
+        .insert(
+            {
+                "company_id": company_id,
+                "doc_type": DOCUMENT_TYPE,
+                "title": DOCUMENT_TITLE,
+            }
+        )
+        .execute()
+    )
+    return response.data[0]["id"]
+
+
+def count_existing_chunks(company_id: str) -> int:
+    """Räknar hur många chunks som redan finns för bolaget (för att undvika dubbelindexering)."""
+    response = (
+        supabase.table("chunks")
+        .select("id", count="exact")
+        .eq("company_id", company_id)
+        .execute()
+    )
+    return response.count or 0
+
+
+def store_chunks(chunks: list[Chunk], company_id: str, document_id: str) -> None:
+    """Sparar chunks + embeddings i Supabase i batchar (snabbare än en rad i taget)."""
+    rows = [
+        {
+            "company_id": company_id,
+            "document_id": document_id,
+            "chunk_text": c.text,
+            "page_number": c.page,
+            "embedding": c.embedding,
+        }
+        for c in chunks
+    ]
+    for i in range(0, len(rows), INSERT_BATCH):
+        batch = rows[i:i + INSERT_BATCH]
+        supabase.table("chunks").insert(batch).execute()
+        print(f"  sparade {min(i + INSERT_BATCH, len(rows))}/{len(rows)} chunks i databasen")
+
+
 # ---------- Pipeline ----------
-def build_or_load_index() -> list[Chunk]:
-    """Bygger index från PDF, eller laddar från cache om det finns."""
-    if CACHE_PATH.exists():
-        print(f"📦 Laddar cache från {CACHE_PATH}")
-        with open(CACHE_PATH, "rb") as f:
-            return pickle.load(f)
+def build_or_load_index() -> str:
+    """Säkerställer att Volvos chunks finns i databasen och returnerar company_id.
+    Hoppar över indexering om chunks redan finns — annars läser, chunkar,
+    embeddar PDF:en och sparar allt i Supabase."""
+    company_id = get_company_id(COMPANY_TICKER)
+
+    existing = count_existing_chunks(company_id)
+    if existing > 0:
+        print(f"📦 {existing} chunks finns redan i databasen — hoppar över indexering")
+        return company_id
 
     if not PDF_PATH.exists():
         raise FileNotFoundError(
@@ -219,37 +311,37 @@ def build_or_load_index() -> list[Chunk]:
         )
 
     print(f"🔨 Bygger index från {PDF_PATH}")
+    document_id = get_or_create_document(company_id)
     pages = extract_pdf_text(PDF_PATH)
     chunks = chunk_pages(pages)
     print(f"🧠 Embeddar chunks (kostnad ca $0.02)...")
     chunks = embed_chunks(chunks)
+    store_chunks(chunks, company_id, document_id)
+    print(f"💾 Sparade {len(chunks)} chunks i Supabase")
 
-    with open(CACHE_PATH, "wb") as f:
-        pickle.dump(chunks, f)
-    print(f"💾 Sparade till {CACHE_PATH}")
-
-    return chunks
+    return company_id
 
 
-def ask(question: str, chunks: list[Chunk]) -> None:
+def ask(question: str, company_id: str) -> None:
     """Ställer en fråga och printar svaret + använda källor."""
     print("\n" + "=" * 70)
     print(f"❓ FRÅGA: {question}")
     print("=" * 70)
 
-    relevant = find_relevant_chunks(question, chunks)
+    relevant = find_relevant_chunks(question, company_id)
     answer = answer_question(question, relevant)
 
     print(f"\n💡 SVAR:\n{answer}\n")
     print("📎 ANVÄNDA KÄLLOR (för manuell verifiering):")
     for c in relevant:
         preview = c.text[:120].replace("\n", " ")
-        print(f"  - s. {c.page}: {preview}...")
+        score = f"{c.similarity:.3f}" if c.similarity is not None else "?"
+        print(f"  - s. {c.page} (likhet {score}): {preview}...")
 
 
 # ---------- Huvudprogram ----------
 def main():
-    chunks = build_or_load_index()
+    company_id = build_or_load_index()
 
     test_questions = [
     # Tabell-fråga — testa om pdfplumber fångade siffror i tabeller
@@ -266,7 +358,7 @@ def main():
     ]
 
     for q in test_questions:
-        ask(q, chunks)
+        ask(q, company_id)
 
     print("\n" + "=" * 70)
     print("✅ Klart!")
