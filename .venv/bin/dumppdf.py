@@ -1,4 +1,4 @@
-#!/Users/teoandov/Documents/GitHub/thesis-api/.venv/bin/python3
+#!/Users/teoandov/Documents/GitHub/thesis-api/.venv/bin/python
 """Extract pdf structure in XML format"""
 
 import logging
