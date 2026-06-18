@@ -16,16 +16,21 @@ load_dotenv()
 
 app = FastAPI(title="Thesis API")
 
-# Tillåtna origins läses från CORS_ORIGINS (kommaseparerad lista) så att
-# produktionsdomänen (Vercel) kan läggas till via env utan kodändring.
-# Fallback är lokal utveckling. Exempel:
-# CORS_ORIGINS=http://localhost:3000,https://thesis-web.vercel.app
+# Tillåtna origins styrs via env (ingen hårdkodning):
+# - CORS_ORIGINS: kommaseparerad lista med exakta origins (t.ex. localhost).
+# - CORS_ORIGIN_REGEX: valfri regex som matchar dynamiska URL:er. Vercel ger
+#   varje deploy en unik hash i domänen, så en regex är enklast i praktiken.
+# Exempel:
+# CORS_ORIGINS=http://localhost:3000,https://thesis.vercel.app
+# CORS_ORIGIN_REGEX=https://.*-teos-projects-67d90538\.vercel\.app
 _cors_origins = os.environ.get("CORS_ORIGINS", "http://localhost:3000")
 allowed_origins = [o.strip() for o in _cors_origins.split(",") if o.strip()]
+cors_origin_regex = os.environ.get("CORS_ORIGIN_REGEX")  # valfri
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
+    allow_origin_regex=cors_origin_regex,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
