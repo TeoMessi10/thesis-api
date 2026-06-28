@@ -29,6 +29,7 @@ class Settings:
     anthropic_api_key: str
     supabase_url: str
     supabase_key: str
+    supabase_jwt_secret: str  # för att verifiera inloggade användares JWT
 
     # Modeller
     embed_model: str = "text-embedding-3-small"  # 1536 dim
@@ -49,4 +50,5 @@ settings = Settings(
     anthropic_api_key=_require("ANTHROPIC_API_KEY"),
     supabase_url=_require("SUPABASE_URL"),
     supabase_key=_require("SUPABASE_KEY"),
+    supabase_jwt_secret=_require("SUPABASE_JWT_SECRET"),
 )
