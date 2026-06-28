@@ -20,6 +20,15 @@ def upsert_company(ticker: str, name: str, sector: str) -> dict:
     return result.data[0]
 
 
+def get_company_by_ticker(ticker: str) -> dict | None:
+    """Hämtar hela bolagsraden för en ticker, eller None om den saknas.
+
+    Används av API-endpoints som vill svara med 404 när bolaget inte finns.
+    """
+    result = supabase.table("companies").select("*").eq("ticker", ticker).execute()
+    return result.data[0] if result.data else None
+
+
 def get_company_id(ticker: str) -> str:
     """Hämtar company_id för en ticker. Bolaget måste finnas (seedas separat)."""
     result = supabase.table("companies").select("id").eq("ticker", ticker).execute()
