@@ -33,7 +33,7 @@ class Settings:
 
     # Modeller
     embed_model: str = "text-embedding-3-small"  # 1536 dim
-    claude_model: str = "claude-sonnet-4-5"      # Sonnet som standard
+    claude_model: str = "claude-sonnet-5-5"      # Sonnet som standard (4-5 pensionerades 2026-11-30)
 
     # RAG-tuning (ord används som proxy för tokens: 1 token ≈ 0.75 ord)
     chunk_size_tokens: int = 400

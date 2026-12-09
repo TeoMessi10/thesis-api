@@ -11,7 +11,7 @@ import json
 
 from pydantic import ValidationError
 
-from app.clients import anthropic_client
+from app.clients import anthropic_client, claude_text
 from app.config import settings
 from app.db import repository
 from app.rag.embeddings import embed_query
@@ -64,10 +64,11 @@ def extract_metrics(company_id: str) -> MetricsResponse:
     response = anthropic_client.messages.create(
         model=settings.claude_model,
         max_tokens=800,
+        thinking={"type": "between_tools"},  # strikt JSON-extraktion — inget resonemang
         system=METRICS_PROMPT,
         messages=[{"role": "user", "content": f"KÄLLOR:\n{sources_text}"}],
     )
-    raw = response.content[0].text
+    raw = claude_text(response)
 
     # Plocka ut JSON-objektet (tål ev. ```json-staket runt svaret).
     start, end = raw.find("{"), raw.rfind("}")

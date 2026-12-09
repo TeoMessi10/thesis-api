@@ -4,7 +4,7 @@
 nordiska bolag rapporterar på engelska — det förbättrar matchningen
 markant och löste ett verkligt cross-language-problem.
 """
-from app.clients import anthropic_client
+from app.clients import anthropic_client, claude_text
 from app.config import settings
 from app.db import repository
 from app.rag.embeddings import embed_query
@@ -15,13 +15,14 @@ def translate_query(query: str) -> str:
     response = anthropic_client.messages.create(
         model=settings.claude_model,
         max_tokens=200,
+        thinking={"type": "between_tools"},  # ren översättning — inget resonemang
         system=(
             "Translate the user's financial question to English. "
             "Output ONLY the translation, nothing else."
         ),
         messages=[{"role": "user", "content": query}],
     )
-    return response.content[0].text.strip()
+    return claude_text(response).strip()
 
 
 def find_relevant_chunks(

@@ -3,7 +3,7 @@
 Kärnprincip: aldrig hallucinera. Varje påstående ska kunna spåras till en
 källa (sidnummer i rapporten).
 """
-from app.clients import anthropic_client
+from app.clients import anthropic_client, claude_text
 from app.config import settings
 
 SYSTEM_PROMPT = """Du är en finansiell research-assistent som svarar på svenska.
@@ -29,7 +29,10 @@ def answer_question(question: str, chunks: list[dict]) -> str:
     response = anthropic_client.messages.create(
         model=settings.claude_model,
         max_tokens=1024,
+        # Utan detta spenderar modellen token-budgeten på thinking-block och
+        # svaret blir tomt. Källbundet QA behöver inget resonemangssteg.
+        thinking={"type": "between_tools"},
         system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": user_message}],
     )
-    return response.content[0].text
+    return claude_text(response)
