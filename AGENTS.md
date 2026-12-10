@@ -1,8 +1,3 @@
-<!-- BEGIN:nextjs-agent-rules -->
-# This is NOT the Next.js you know
-
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
-<!-- END:nextjs-agent-rules -->
 ## Databas (backend — `thesis-api`)
 - Använd Supabase via Python-klienten, anslut med SUPABASE_URL och SUPABASE_KEY från .env
 - Kör ALDRIG destruktiva SQL-kommandon (DROP, DELETE, TRUNCATE) utan att fråga användaren först
@@ -31,8 +26,8 @@ investeringsrådgivning — det är information och beslutsstöd.
 
 ## Arkitektur
 Två separata repon (polyrepo):
-- `thesis-api`   — Python/FastAPI backend (separat repo)
-- `thesis-web`   — Next.js frontend (**detta repo**)
+- `thesis-api`   — Python/FastAPI backend (**detta repo**)
+- `thesis-web`   — Next.js frontend (separat repo)
 
 Backend och frontend kommunicerar via REST. API:t versioneras i URL:en
 (`/api/v1/...`) så breaking changes kan hanteras utan att tvinga frontend
@@ -40,7 +35,7 @@ att uppdatera samtidigt.
 
 ## Tech-stack
 
-### Backend (`thesis-api`)
+### Backend (`thesis-api` — detta repo)
 - Python 3.x, FastAPI
 - Supabase (managed Postgres + pgvector) för data och vektorsökning
 - OpenAI `text-embedding-3-small` (1536 dim) för embeddings
@@ -49,7 +44,7 @@ att uppdatera samtidigt.
 - Pydantic för datavalidering
 - INGEN LangChain eller LlamaIndex — vi skriver vår egen tunna RAG-funktion direkt mot SDK:erna
 
-### Frontend (`thesis-web` — detta repo)
+### Frontend (`thesis-web` — separat repo)
 - Next.js 15 (App Router), TypeScript (strict mode)
 - Tailwind CSS + shadcn/ui
 - Recharts för grafer
