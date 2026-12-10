@@ -6,3 +6,4 @@ embeddings.pkl
 *.pdf
 .vscode/
 .DS_Store
+.venv/
