@@ -3,8 +3,13 @@
 All tabell- och RPC-access bor här, så att resten av koden slipper känna
 till Supabase-detaljer. Ren CRUD + vektorsökning.
 """
+import re
+
 from app.clients import supabase
 from app.config import settings
+
+# Dokumenttitlar slutar med perioden: "Volvo Q1 2026", "Addtech Helår 2025/2026".
+_PERIOD_IN_TITLE = re.compile(r"\b(?:Q[1-4]|Helår) 20\d{2}(?:/\d{2,4})?\b")
 
 
 def upsert_company(ticker: str, name: str, sector: str) -> dict:
@@ -18,6 +23,49 @@ def upsert_company(ticker: str, name: str, sector: str) -> dict:
         .execute()
     )
     return result.data[0]
+
+
+def list_companies() -> list[dict]:
+    """Alla bolag i namnordning, med uppgifter om den senaste rapporten.
+
+    `has_reports` är False och övriga rapportfält None för bolag som ännu inte
+    har någon indexerad rapport.
+    """
+    companies = (
+        supabase.table("companies")
+        .select("id, ticker, name, sector")
+        .order("name")
+        .order("ticker")
+        .execute()
+        .data
+    )
+    documents = (
+        supabase.table("documents")
+        .select("company_id, title, released_at")
+        .order("released_at", desc=True, nullsfirst=False)
+        .order("created_at", desc=True)
+        .execute()
+        .data
+    )
+    latest_by_company: dict[str, dict] = {}
+    for document in documents:
+        latest_by_company.setdefault(document["company_id"], document)
+
+    return [
+        {**company, **_latest_report_fields(latest_by_company.get(company["id"]))}
+        for company in companies
+    ]
+
+
+def _latest_report_fields(document: dict | None) -> dict:
+    if document is None:
+        return {"has_reports": False, "latest_period": None, "latest_released_at": None}
+    period = _PERIOD_IN_TITLE.search(document["title"] or "")
+    return {
+        "has_reports": True,
+        "latest_period": period.group() if period else None,
+        "latest_released_at": document["released_at"],
+    }
 
 
 def get_company_by_ticker(ticker: str) -> dict | None:
@@ -44,13 +92,36 @@ def create_document(
     doc_type: str,
     title: str,
     released_at: str | None = None,
+    source_url: str | None = None,
 ) -> str:
     """Skapar en dokument-rad för en rapport och returnerar dess id."""
     row = {"company_id": company_id, "doc_type": doc_type, "title": title}
     if released_at:
         row["released_at"] = released_at
+    if source_url:
+        row["source_url"] = source_url
     result = supabase.table("documents").insert(row).execute()
     return result.data[0]["id"]
+
+
+def list_documents(company_id: str) -> list[dict]:
+    """Bolagets dokument: id, source_url och released_at."""
+    return (
+        supabase.table("documents")
+        .select("id, source_url, released_at")
+        .eq("company_id", company_id)
+        .execute()
+        .data
+    )
+
+
+def delete_document(document_id: str) -> None:
+    """Tar bort ett dokument och dess chunks.
+
+    OBS: destruktivt.
+    """
+    supabase.table("chunks").delete().eq("document_id", document_id).execute()
+    supabase.table("documents").delete().eq("id", document_id).execute()
 
 
 def delete_documents_for_company(company_id: str) -> None:
@@ -58,12 +129,8 @@ def delete_documents_for_company(company_id: str) -> None:
 
     OBS: destruktivt. Anropas bara explicit (t.ex. index_document --replace).
     """
-    docs = (
-        supabase.table("documents").select("id").eq("company_id", company_id).execute()
-    )
-    for doc in docs.data:
-        supabase.table("chunks").delete().eq("document_id", doc["id"]).execute()
-        supabase.table("documents").delete().eq("id", doc["id"]).execute()
+    for document in list_documents(company_id):
+        delete_document(document["id"])
 
 
 def insert_chunks(

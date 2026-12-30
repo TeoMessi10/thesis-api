@@ -15,7 +15,13 @@ from app.db import repository
 from app.rag import metrics
 from app.rag.qa import answer_question
 from app.rag.retrieval import find_relevant_chunks
-from app.schemas import AskRequest, AskResponse, MetricsResponse, Source
+from app.schemas import (
+    AskRequest,
+    AskResponse,
+    CompanyListItem,
+    MetricsResponse,
+    Source,
+)
 
 app = FastAPI(title="Thesis API")
 
@@ -50,6 +56,12 @@ def root():
 def get_me(user_id: str = Depends(get_current_user_id)):
     """Returnerar inloggad användares id. Bevisar att JWT-auth fungerar."""
     return {"user_id": user_id}
+
+
+@app.get("/api/v1/companies", response_model=list[CompanyListItem])
+def list_companies():
+    """Alla bolag, med uppgift om senaste indexerade rapport (om någon finns)."""
+    return repository.list_companies()
 
 
 @app.get("/api/v1/companies/{ticker}")
