@@ -155,6 +155,20 @@ class TestChunkPages:
         for c in chunks:
             assert c["chunk_text"].startswith("[CEO'S COMMENTS] ")
 
+    def test_heading_prefix_is_prepended_to_every_chunk(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Rubrikprefixet läggs på *inuti* chunk-loopen, så det ska upprepas på
+        # varje chunk när en sida delas i flera.
+        fake = SimpleNamespace(chunk_size_tokens=8, chunk_overlap_tokens=4)
+        monkeypatch.setattr(chunking, "settings", fake)
+
+        body = " ".join(f"w{i}" for i in range(20))
+        text = f"3 CEO'S COMMENTS {body}"
+        chunks = chunk_pages([(1, text)])
+
+        assert len(chunks) >= 2
+        for c in chunks:
+            assert c["chunk_text"].startswith("[CEO'S COMMENTS] ")
+
     def test_no_prefix_when_no_heading(self) -> None:
         text = "detta är en vanlig sida utan någon rubrik i sidfoten"
         chunks = chunk_pages([(1, text)])
