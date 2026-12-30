@@ -12,10 +12,33 @@ import pdfplumber
 from app.config import settings
 
 
+# Latin-1-bokstäver, så att även t.ex. é, ü, æ och ø räknas (inte bara åäö).
+_LOWER = "a-zß-öø-ÿ"
+_UPPER = "A-ZÀ-ÖØ-Þ"
+
+# Ord som följer på ett utelämnat efterled: "års- och hållbarhetsredovisning",
+# "short- and long-term". Där hör bindestrecket till texten.
+_CONJUNCTIONS = "och|eller|samt|respektive|till|og|and|or|to"
+
+# En avstavning är "bokstäver- bokstäver" med samma skiftläge på båda sidor.
+# Blandat skiftläge ("EBIT- marginal", "Asia- Pacific") är ett riktigt
+# bindestreck. Minst två bokstäver krävs på varje sida: ord avstavas inte efter
+# en ensam bokstav, och kreditbetyg som "A-" och "BBB- Stable" ska bevaras.
+_HYPHENATION = re.compile(
+    rf"(?:(?<=[{_LOWER}{_UPPER}][{_LOWER}])- (?=[{_LOWER}]{{2}})"
+    rf"|(?<=[{_UPPER}]{{2}})- (?=[{_UPPER}]{{2}}))"
+    rf"(?!(?i:{_CONJUNCTIONS})\b)"
+)
+
+
 def clean_text(text: str) -> str:
-    """Normaliserar whitespace och slår ihop avstavningar."""
+    """Normaliserar whitespace och slår ihop avstavade ord.
+
+    Minustecken, intervall och tankstreck bevaras, så att siffror inte ändrar
+    betydelse på vägen från rapporten till databasen.
+    """
     text = re.sub(r"\s+", " ", text)
-    text = re.sub(r"-\s+", "", text)  # avstavningar
+    text = _HYPHENATION.sub("", text)
     return text.strip()
 
 

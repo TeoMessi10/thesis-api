@@ -48,12 +48,123 @@ class TestCleanText:
         assert clean_text("develop-\nment") == "development"
 
     def test_joins_hyphen_followed_by_multiple_spaces(self) -> None:
-        # "-\s+" tar bort bindestreck + efterföljande whitespace.
+        # Bindestreck direkt efter en bokstav + whitespace + bokstav = avstavning.
         assert clean_text("inter-   national") == "international"
 
-    def test_hyphen_space_join_keeps_preceding_word_separated(self) -> None:
-        # Endast bindestreck + följande whitespace tas bort, inte framförvarande.
+    def test_joins_hyphen_space_only_when_attached_to_preceding_word(self) -> None:
         assert clean_text("foo- bar") == "foobar"
+        assert clean_text("foo - bar") == "foo - bar"
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("The develop-\nment of sales", "The development of sales"),
+            ("In-\nternational sales", "International sales"),
+            ("profit-  \n  ability", "profitability"),
+            ("profit-\r\nability", "profitability"),
+            ("redo-\nvisning", "redovisning"),
+            ("Rörelse-\nresultat", "Rörelseresultat"),
+            ("för-\nändring", "förändring"),
+            ("bolagsstäm-\nma", "bolagsstämma"),
+            ("rå-\nämne", "råämne"),
+            ("miljö-\nåtgärder", "miljöåtgärder"),
+            ("ÅRSREDO-\nVISNING", "ÅRSREDOVISNING"),
+            ("FÖR-\nÄNDRING", "FÖRÄNDRING"),
+            ("omkost-\nninger på søn-\nær", "omkostninger på sønær"),
+            ("redo-\nvisning och ut-\nveckling", "redovisning och utveckling"),
+            # Börjar på en konjunktion men är inte en: ska slås ihop.
+            ("ut-\ntillverkning", "uttillverkning"),
+            ("cus-\ntomer", "customer"),
+        ],
+    )
+    def test_joins_hyphenated_words(self, raw: str, expected: str) -> None:
+        assert clean_text(raw) == expected
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Net result - 123 MSEK",
+            "Net result -123 MSEK",
+            "-123",
+            "- 123",
+            "(-123)",
+            "Rörelseresultat -1 234,5 MSEK",
+            "Resultat per aktie - 0,45 kr",
+            "Förändring -12 % jämfört med - 8 %",
+            "123 - 45 - -6",
+        ],
+    )
+    def test_preserves_minus_signs(self, text: str) -> None:
+        assert clean_text(text) == text
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "2024 - 2025",
+            "2024-2025",
+            "Q1 - Q4",
+            "Q1-Q4",
+            "januari - mars 2025",
+            "January - March 2025",
+            "10-15 %",
+            "sidorna 4 - 7",
+        ],
+    )
+    def test_preserves_ranges(self, text: str) -> None:
+        assert clean_text(text) == text
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("Net result -\n123 MSEK", "Net result - 123 MSEK"),
+            ("Net result\n-123 MSEK", "Net result -123 MSEK"),
+            ("2024 -\n2025", "2024 - 2025"),
+            ("2024-\n2025", "2024- 2025"),
+            ("Q1 -\nQ4", "Q1 - Q4"),
+            ("Q1-\nQ4", "Q1- Q4"),
+        ],
+    )
+    def test_preserves_minus_and_ranges_across_line_breaks(
+        self, raw: str, expected: str
+    ) -> None:
+        assert clean_text(raw) == expected
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "års- och hållbarhetsredovisning",
+            "ÅRS- OCH HÅLLBARHETSREDOVISNING",
+            "in- eller utlåning",
+            "kund- samt leverantörsavtal",
+            "köp- respektive säljoptioner",
+            "små- till medelstora bolag",
+            "short- and long-term",
+            "short- or long-term",
+            "medium- to long-term",
+        ],
+    )
+    def test_preserves_suspended_compounds(self, text: str) -> None:
+        assert clean_text(text) == text
+        assert clean_text(text.replace("- ", "-\n")) == text
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "långsiktig e-handel",
+            "Volvo - ett svenskt bolag",
+            "EBIT- marginal",
+            "Asia- Pacific",
+            "rating A- BBB",
+            "rating BBB- Stable",
+        ],
+    )
+    def test_preserves_other_hyphens(self, text: str) -> None:
+        assert clean_text(text) == text
+
+    def test_mixed_hyphenation_minus_and_range(self) -> None:
+        raw = "Års- och hållbarhetsredo-\nvisning 2024 - 2025:\nresul-\ntat - 123 MSEK"
+        expected = "Års- och hållbarhetsredovisning 2024 - 2025: resultat - 123 MSEK"
+        assert clean_text(raw) == expected
 
     def test_combined_normalization(self) -> None:
         raw = "  Volvo\tredo-\nvisning   för\n\náret  "
