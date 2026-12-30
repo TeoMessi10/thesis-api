@@ -7,6 +7,16 @@ manuellt i samma arbetspass.
 from pydantic import BaseModel
 
 
+class CompanyListItem(BaseModel):
+    id: str
+    ticker: str
+    name: str
+    sector: str | None = None
+    has_reports: bool
+    latest_period: str | None = None  # t.ex. "Q3 2026" eller "Helår 2025"
+    latest_released_at: str | None = None  # ISO-datum, t.ex. "2026-10-23"
+
+
 class AskRequest(BaseModel):
     question: str
 
