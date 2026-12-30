@@ -94,3 +94,17 @@ Tabeller: `companies`, `documents`, `chunks`, `company_summaries`, `query_logs`.
 - GitHub backend: https://github.com/TeoMessi10/thesis-api
 - GitHub frontend: https://github.com/TeoMessi10/thesis-web
 - Figma (design): https://www.figma.com/design/u5XwmHhF3rOKwdENKL6XlW/Thesis-%E2%80%93-Desktop-Mockups--Editorial-Terminal-?node-id=2-2 — använd Figma MCP (`get_design_context`) vid design-to-code; matcha layout mot skärmdump, inte genererad referenskod rakt av.
+
+## Arbetsflöde för agenter
+- Ett ärende per gren och pull request. Pusha aldrig till `main` och slå aldrig
+  ihop själv: en merge till `main` driftsätts direkt på Railway.
+- Ändra bara det som ärendet kräver. Är kravet oklart: stanna och fråga i ärendet.
+- Skriv aldrig nycklar eller lösenord i kod, commits, ärenden eller loggar.
+  Repot är publikt.
+- Installera: `pip install -r requirements-dev.txt` i en virtuell miljö.
+- `tests/test_qa.py` kräver riktiga nycklar och databasen, och kostar API-anrop.
+  Kör den bara om användaren ber om det. Skriv i pull requesten att den inte körts.
+- Nya tester ska gå att köra utan nätverk och riktiga nycklar. `app/config.py`
+  läser miljövariablerna vid import, så sätt påhittade värden i testet.
+- Pull requesten ska innehålla `Closes #<nummer>`, vad som ändrats, vilka
+  kontroller som körts med resultat, och vad som är osäkert.
