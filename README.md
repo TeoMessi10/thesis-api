@@ -27,13 +27,17 @@ thesis-api/
 │   └── db/
 │       └── repository.py   # get_company_id, insert_chunks, match_chunks, ...
 ├── db/                     # SQL för Supabase (kör i SQL Editor)
-│   ├── schema.sql          # Tabeller + HNSW-index
-│   └── functions.sql       # match_chunks (vektorsökning)
+│   ├── schema.sql          # Tabeller + index, för en ny databas
+│   ├── functions.sql       # match_chunks (vektorsökning)
+│   └── migrations/         # Ändringar att köra på en befintlig databas
 ├── scripts/                # Körbara skript (inte del av API:t)
 │   ├── seed_company.py     # Lägg in/uppdatera ett bolag
-│   └── index_document.py   # Indexera en PDF-rapport
-├── tests/
-│   └── test_qa.py          # Eval-frågor som tester
+│   ├── index_document.py   # Indexera en PDF-rapport
+│   ├── omxs30.py           # OMXS30-katalogen (31 värdepapper)
+│   ├── nasdaq_news.py      # Hittar senaste rapporten hos Nasdaq Nordic
+│   ├── report_period.py    # Läser ut perioden, t.ex. "Q3 2026"
+│   └── sync_reports.py     # Synkar alla bolags senaste rapport
+├── tests/                  # Offline-tester, utom test_qa.py (eval mot riktiga API:er)
 ├── requirements.txt        # Produktionsberoenden
 ├── requirements-dev.txt    # + testverktyg (pytest)
 ├── railway.json            # Deploy-konfiguration för Railway
@@ -44,6 +48,7 @@ thesis-api/
 
 | Metod | Endpoint | Beskrivning |
 |---|---|---|
+| GET | `/api/v1/companies` | Alla bolag och deras senaste rapport |
 | GET | `/api/v1/companies/{ticker}` | Bolagsinfo |
 | POST | `/api/v1/companies/{ticker}/ask` | Fritextfråga, svar med sidhänvisningar |
 | GET | `/api/v1/companies/{ticker}/metrics` | Nyckeltal ur senaste rapporten |
@@ -76,9 +81,31 @@ python scripts/index_document.py volvo_q3.pdf \
     --ticker VOLV-B --doc-type "Q1-rapport" \
     --title "Volvo Q1 2026" --released-at 2026-04-24 --replace
 
-# 3. Kör eval-frågorna
+# 3. Kör offline-testerna (inget nätverk, inga nycklar)
+pytest --ignore=tests/test_qa.py
+
+# 4. Kör eval-frågorna (kräver riktiga nycklar och kostar API-anrop)
 pytest tests/test_qa.py -v -s
 ```
+
+### Automatisk rapportsynk
+
+`scripts/sync_reports.py` hämtar varje OMXS30-bolags senaste rapport från Nasdaq
+Nordics öppna nyhets-API och indexerar den om den är ny.
+
+```bash
+python scripts/sync_reports.py --dry-run          # visa vad som skulle göras
+python scripts/sync_reports.py --ticker VOLV-B    # bara ett bolag (kan upprepas)
+python scripts/sync_reports.py --seed-only        # bara bolagen, inga rapporter
+python scripts/sync_reports.py                    # alla bolag
+```
+
+Bara den senaste rapporten per bolag behålls. **Bolagets övriga dokument tas bort
+när en ny rapport har sparats**, även sådana som indexerats för hand.
+
+`.github/workflows/sync-reports.yml` kör synken varje dag kl. 05:00 UTC och kan
+startas för hand under Actions. Den behöver de fem obligatoriska variablerna i
+`.env.example` som repository secrets.
 
 ## RAG-pipeline
 

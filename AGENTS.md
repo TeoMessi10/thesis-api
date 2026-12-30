@@ -56,7 +56,7 @@ att uppdatera samtidigt.
 - Rapporter: bolagens IR-sidor (scraping) + Cision/MFN (realtid, planerat)
 
 ## Databasschema (Supabase)
-Tabeller: `companies`, `documents`, `chunks`, `company_summaries`, `query_logs`.
+Tabeller: `companies`, `documents`, `chunks`, `company_summaries`, `query_logs`, `stock_quotes`.
 - `chunks.embedding` är `vector(1536)` med HNSW-index för cosine-sökning
 - Row Level Security (RLS) är AKTIVERAT på alla tabeller
 - Backend ansluter med secret-nyckel (kringgår RLS) — frontend ska aldrig ha secret-nyckeln
