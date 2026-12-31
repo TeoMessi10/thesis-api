@@ -46,3 +46,12 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr("socket.socket.connect", refuse)
     monkeypatch.setattr("socket.getaddrinfo", refuse)
+
+
+@pytest.fixture(autouse=True)
+def fresh_rate_limits() -> None:
+    """Räknarna bor i processen och skulle annars läcka mellan testerna."""
+    from app import rate_limit
+
+    rate_limit.ask_limiter.clear()
+    rate_limit.metrics_limiter.clear()

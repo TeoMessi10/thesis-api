@@ -4,7 +4,11 @@ Dessa definierar kontraktet mot frontend. Ändrar du något här MÅSTE
 motsvarande TypeScript-typer i thesis-web/src/lib/types.ts uppdateras
 manuellt i samma arbetspass.
 """
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
+from pydantic_core import PydanticCustomError
+
+QUESTION_MIN_LENGTH = 3
+QUESTION_MAX_LENGTH = 1000
 
 
 class CompanyListItem(BaseModel):
@@ -18,7 +22,32 @@ class CompanyListItem(BaseModel):
 
 
 class AskRequest(BaseModel):
-    question: str
+    # Gränserna gäller efter trimning. Här står de bara för /docs; kontrollen
+    # ligger i validatorn, så att felmeddelandet blir på svenska.
+    question: str = Field(
+        json_schema_extra={
+            "minLength": QUESTION_MIN_LENGTH,
+            "maxLength": QUESTION_MAX_LENGTH,
+        }
+    )
+
+    @field_validator("question")
+    @classmethod
+    def trim_and_check_length(cls, value: str) -> str:
+        question = value.strip()
+        if len(question) < QUESTION_MIN_LENGTH:
+            raise PydanticCustomError(
+                "question_too_short",
+                "Frågan måste ha minst {min_length} tecken.",
+                {"min_length": QUESTION_MIN_LENGTH},
+            )
+        if len(question) > QUESTION_MAX_LENGTH:
+            raise PydanticCustomError(
+                "question_too_long",
+                "Frågan får ha högst {max_length} tecken.",
+                {"max_length": QUESTION_MAX_LENGTH},
+            )
+        return question
 
 
 class Source(BaseModel):
@@ -29,6 +58,7 @@ class Source(BaseModel):
 class AskResponse(BaseModel):
     answer: str
     sources: list[Source]
+    truncated: bool = False  # True om svaret blev för långt och har kortats
 
 
 class ReportMetric(BaseModel):

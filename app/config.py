@@ -44,6 +44,14 @@ class Settings:
     embed_batch: int = 100
     insert_batch: int = 50
 
+    # Rate limit per IP och användare. /metrics är högre eftersom thesis-web
+    # hämtar nyckeltal från sin server, där många användare delar IP.
+    ask_limit_per_minute: int = 20
+    metrics_limit_per_minute: int = 60
+
+    # Styr om proxy-headers med klientens IP går att lita på (se rate_limit.py)
+    behind_railway_proxy: bool = False
+
 
 settings = Settings(
     openai_api_key=_require("OPENAI_API_KEY"),
@@ -51,4 +59,6 @@ settings = Settings(
     supabase_url=_require("SUPABASE_URL"),
     supabase_key=_require("SUPABASE_KEY"),
     supabase_jwt_secret=_require("SUPABASE_JWT_SECRET"),
+    # Railway sätter variabeln själv i varje driftsättning
+    behind_railway_proxy=bool(os.environ.get("RAILWAY_ENVIRONMENT_NAME")),
 )

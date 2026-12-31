@@ -3,8 +3,14 @@
 Kärnprincip: aldrig hallucinera. Varje påstående ska kunna spåras till en
 källa (sidnummer i rapporten).
 """
+from typing import NamedTuple
+
 from app.clients import anthropic_client, claude_text
 from app.config import settings
+from app.rag.truncation import TOO_LONG_ANSWER, trim_to_last_sentence
+
+# Tak för svarets längd. Normala svar är betydligt kortare.
+MAX_ANSWER_TOKENS = 4096
 
 SYSTEM_PROMPT = """Du är en finansiell research-assistent som svarar på svenska.
 
@@ -16,8 +22,16 @@ REGLER:
 5. Använd siffror exakt som de står i källorna. Hitta INTE på."""
 
 
-def answer_question(question: str, chunks: list[dict]) -> str:
-    """Skickar fråga + källor till Claude och returnerar svaret."""
+class Answer(NamedTuple):
+    text: str
+    truncated: bool
+
+
+def answer_question(question: str, chunks: list[dict]) -> Answer:
+    """Skickar fråga + källor till Claude och returnerar svaret.
+
+    Slår svaret i taket kortas det till sista hela meningen.
+    """
     sources_text = "\n\n".join(
         f"[KÄLLA s. {c['page_number']}]\n{c['chunk_text']}" for c in chunks
     )
@@ -28,11 +42,14 @@ def answer_question(question: str, chunks: list[dict]) -> str:
     )
     response = anthropic_client.messages.create(
         model=settings.claude_model,
-        max_tokens=1024,
+        max_tokens=MAX_ANSWER_TOKENS,
         # Utan detta spenderar modellen token-budgeten på thinking-block och
         # svaret blir tomt. Källbundet QA behöver inget resonemangssteg.
         thinking={"type": "between_tools"},
         system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": user_message}],
     )
-    return claude_text(response)
+    text = claude_text(response)
+    if response.stop_reason != "max_tokens":
+        return Answer(text, truncated=False)
+    return Answer(trim_to_last_sentence(text) or TOO_LONG_ANSWER, truncated=True)

@@ -17,14 +17,17 @@ thesis-api/
 │   ├── config.py           # Inställningar + miljövariabler på ett ställe
 │   ├── clients.py          # OpenAI/Anthropic/Supabase-klienter (skapas en gång)
 │   ├── auth.py             # Verifiering av Supabase-JWT (inloggade användare)
+│   ├── rate_limit.py       # Gräns för antal anrop per IP och användare
 │   ├── schemas.py          # Pydantic-modeller = API-kontraktet mot frontend
 │   ├── rag/                # RAG-logiken (hjärtat)
 │   │   ├── chunking.py     # extract_pdf_text, chunk_pages, clean_text
 │   │   ├── embeddings.py   # embed_texts, embed_query
 │   │   ├── retrieval.py    # translate_query, find_relevant_chunks
+│   │   ├── truncation.py   # Kortar avklippta svar till sista hela meningen
 │   │   ├── qa.py           # answer_question, SYSTEM_PROMPT
 │   │   └── metrics.py      # extract_metrics: nyckeltal med sidhänvisning
 │   └── db/
+│       ├── query_logs.py   # log_query: loggar varje fråga i bakgrunden
 │       └── repository.py   # get_company_id, insert_chunks, match_chunks, ...
 ├── db/                     # SQL för Supabase (kör i SQL Editor)
 │   ├── schema.sql          # Tabeller + index, för en ny databas
@@ -55,6 +58,15 @@ thesis-api/
 | GET | `/api/v1/me` | Inloggad användare (kräver Supabase-JWT) |
 
 Interaktiv dokumentation finns på `/docs` när servern körs.
+
+- **Frågans längd:** 3–1000 tecken efter trimning, annars `422`.
+- **Rate limit:** 20 frågor och 60 nyckeltalsanrop per minut och IP, och lika
+  många per inloggad användare. Därefter `429` med `Retry-After`. Räknarna ligger
+  i minnet och gäller en instans.
+- **`truncated: true`** i svaret betyder att det blev för långt och har kortats
+  till sista hela meningen.
+- **Loggning:** varje besvarad eller misslyckad fråga sparas i `query_logs`.
+  Anrop som stoppas med `422` eller `429` loggas inte.
 
 ## Kom igång
 
