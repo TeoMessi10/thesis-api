@@ -31,6 +31,7 @@ create table chunks (
   created_at timestamptz default now()
 );
 
+-- summary innehåller nyckeltal som JSON (cache per dokument, se app/rag/metrics.py)
 create table company_summaries (
   id uuid primary key default gen_random_uuid(),
   company_id uuid references companies(id) on delete cascade,

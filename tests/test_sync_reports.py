@@ -124,6 +124,17 @@ def test_replaces_older_report(db: FakeSupabase, pipeline: dict, old_url: str | 
     assert old_id not in {chunk["document_id"] for chunk in db.tables["chunks"]}
 
 
+def test_replacing_a_report_removes_its_cached_summaries(
+    db: FakeSupabase, pipeline: dict
+) -> None:
+    old_id = _add_report(db, _add_volvo(db), OLD_URL, "2026-07-17")
+    db.add("company_summaries", document_id=old_id, summary="{}")
+
+    assert _sync() == 0
+
+    assert db.tables["company_summaries"] == []
+
+
 def test_does_not_replace_a_newer_report(db: FakeSupabase, pipeline: dict) -> None:
     _add_report(db, _add_volvo(db), None, "2026-11-30")
 
@@ -189,7 +200,7 @@ def test_dry_run_writes_nothing(
 ) -> None:
     assert _sync("--dry-run") == 0
 
-    assert db.tables == {"companies": [], "documents": [], "chunks": []}
+    assert not any(db.tables.values())
     assert pipeline["embed_calls"] == 0
     assert NEW_URL in capsys.readouterr().out
 

@@ -23,7 +23,8 @@ thesis-api/
 │   │   ├── embeddings.py   # embed_texts, embed_query
 │   │   ├── retrieval.py    # translate_query, find_relevant_chunks
 │   │   ├── qa.py           # answer_question, SYSTEM_PROMPT
-│   │   └── metrics.py      # extract_metrics: nyckeltal med sidhänvisning
+│   │   ├── metrics.py      # extract_metrics: nyckeltal med sidhänvisning
+│   │   └── metric_verification.py  # Kontrollerar nyckeltal mot källtexten
 │   └── db/
 │       └── repository.py   # get_company_id, insert_chunks, match_chunks, ...
 ├── db/                     # SQL för Supabase (kör i SQL Editor)
@@ -114,6 +115,14 @@ startas för hand under Actions. Den behöver de fem obligatoriska variablerna i
 3. Embedding per chunk (OpenAI), sparas i `chunks` (`vector(1536)`, HNSW)
 4. Vid fråga: översätt till engelska → embedda → top-K via pgvector
    (`match_chunks`) → Claude med strikt källhänvisningsprompt
+
+### Nyckeltal
+
+`GET /api/v1/companies/{ticker}/metrics` gäller alltid bolagets senaste dokument.
+Perioden läses ur dokumentets titel. Varje värde kontrolleras mot texten på den
+citerade sidan, och det som inte går att verifiera tas bort. Resultatet sparas per
+dokument i `company_summaries` och försvinner när dokumentet byts ut. Ändras
+prompten eller kontrollerna: höj `CACHE_VERSION` i `app/rag/metrics.py`.
 
 ## Regler
 
