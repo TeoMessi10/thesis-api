@@ -8,7 +8,12 @@ from types import SimpleNamespace
 
 class FakeSupabase:
     def __init__(self) -> None:
-        self.tables: dict[str, list[dict]] = {"companies": [], "documents": [], "chunks": []}
+        self.tables: dict[str, list[dict]] = {
+            "companies": [],
+            "documents": [],
+            "chunks": [],
+            "company_summaries": [],
+        }
         self.fail_on: set[tuple[str, str]] = set()  # t.ex. {("chunks", "insert")}
         self._next_id = 0
 
@@ -32,7 +37,9 @@ class _Query:
         self._payload: list[dict] = []
         self._on_conflict: str | None = None
         self._filters: list[tuple[str, object]] = []
+        self._allowed: list[tuple[str, list]] = []
         self._orders: list[tuple[str, bool]] = []
+        self._limit: int | None = None
 
     def select(self, columns: str) -> "_Query":
         self._columns = columns
@@ -55,6 +62,14 @@ class _Query:
         self._filters.append((column, value))
         return self
 
+    def in_(self, column: str, values: list) -> "_Query":
+        self._allowed.append((column, values))
+        return self
+
+    def limit(self, count: int) -> "_Query":
+        self._limit = count
+        return self
+
     def order(self, column: str, desc: bool = False, nullsfirst: bool | None = None) -> "_Query":
         self._orders.append((column, desc))
         return self
@@ -69,6 +84,7 @@ class _Query:
             row
             for row in self._db.tables[self._table]
             if all(row.get(column) == value for column, value in self._filters)
+            and all(row.get(column) in values for column, values in self._allowed)
         ]
 
     def _select(self) -> list[dict]:
@@ -77,6 +93,7 @@ class _Query:
             present = [row for row in rows if row.get(column) is not None]
             missing = [row for row in rows if row.get(column) is None]
             rows = sorted(present, key=lambda row: row[column], reverse=desc) + missing
+        rows = rows[: self._limit]
         if self._columns == "*":
             return rows
         columns = [column.strip() for column in self._columns.split(",")]

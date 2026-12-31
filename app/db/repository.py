@@ -60,12 +60,17 @@ def list_companies() -> list[dict]:
 def _latest_report_fields(document: dict | None) -> dict:
     if document is None:
         return {"has_reports": False, "latest_period": None, "latest_released_at": None}
-    period = _PERIOD_IN_TITLE.search(document["title"] or "")
     return {
         "has_reports": True,
-        "latest_period": period.group() if period else None,
+        "latest_period": period_from_title(document["title"]),
         "latest_released_at": document["released_at"],
     }
+
+
+def period_from_title(title: str | None) -> str | None:
+    """Perioden i en dokumenttitel, t.ex. "Q3 2026", eller None om den saknas."""
+    period = _PERIOD_IN_TITLE.search(title or "")
+    return period.group() if period else None
 
 
 def get_company_by_ticker(ticker: str) -> dict | None:
@@ -115,11 +120,26 @@ def list_documents(company_id: str) -> list[dict]:
     )
 
 
+def get_latest_document(company_id: str) -> dict | None:
+    """Bolagets senaste rapport: id, title och released_at, eller None."""
+    result = (
+        supabase.table("documents")
+        .select("id, title, released_at")
+        .eq("company_id", company_id)
+        .order("released_at", desc=True, nullsfirst=False)
+        .order("created_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    return result.data[0] if result.data else None
+
+
 def delete_document(document_id: str) -> None:
-    """Tar bort ett dokument och dess chunks.
+    """Tar bort ett dokument, dess chunks och det som härletts ur det.
 
     OBS: destruktivt.
     """
+    supabase.table("company_summaries").delete().eq("document_id", document_id).execute()
     supabase.table("chunks").delete().eq("document_id", document_id).execute()
     supabase.table("documents").delete().eq("id", document_id).execute()
 
@@ -172,3 +192,39 @@ def match_chunks(
         },
     ).execute()
     return result.data
+
+
+def keep_chunks_from_document(chunks: list[dict], document_id: str) -> list[dict]:
+    """Behåller de chunks från `match_chunks` som hör till dokumentet.
+
+    `match_chunks` söker i hela bolaget. Medan synken byter rapport finns både
+    den gamla och den nya rapportens chunks i databasen.
+    """
+    result = (
+        supabase.table("chunks")
+        .select("id")
+        .eq("document_id", document_id)
+        .in_("id", [chunk["id"] for chunk in chunks])
+        .execute()
+    )
+    ids = {row["id"] for row in result.data}
+    return [chunk for chunk in chunks if chunk["id"] in ids]
+
+
+def list_document_summaries(document_id: str) -> list[str]:
+    """Texterna i `company_summaries` för ett dokument, senaste först."""
+    result = (
+        supabase.table("company_summaries")
+        .select("summary")
+        .eq("document_id", document_id)
+        .order("generated_at", desc=True)
+        .execute()
+    )
+    return [row["summary"] for row in result.data if row["summary"]]
+
+
+def insert_document_summary(company_id: str, document_id: str, summary: str) -> None:
+    """Sparar en text som härletts ur ett dokument."""
+    supabase.table("company_summaries").insert(
+        {"company_id": company_id, "document_id": document_id, "summary": summary}
+    ).execute()
