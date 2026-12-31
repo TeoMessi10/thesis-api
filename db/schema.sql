@@ -48,6 +48,9 @@ create table query_logs (
   answer text,
   sources jsonb,
   latency_ms int,
+  ticker text, -- även när bolaget inte finns och company_id är null
+  source_count int,
+  error text,
   created_at timestamptz default now()
 );
 

@@ -56,3 +56,16 @@ def get_current_user_id(
             detail="Token saknar användar-id",
         )
     return user_id
+
+
+def get_optional_user_id(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+) -> str | None:
+    """Som `get_current_user_id`, men None i stället för 401 utan giltig token.
+
+    För öppna endpoints som bara vill känna igen en inloggad användare.
+    """
+    try:
+        return get_current_user_id(credentials)
+    except HTTPException:
+        return None

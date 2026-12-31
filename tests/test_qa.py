@@ -31,7 +31,7 @@ def company_id() -> str:
 
 def _ask(question: str, company_id: str) -> str:
     chunks = find_relevant_chunks(question, company_id)
-    return answer_question(question, chunks)
+    return answer_question(question, chunks).text
 
 
 @pytest.mark.parametrize(

@@ -7,14 +7,19 @@ Kör: uvicorn main:app --reload
 """
 import os
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.auth import get_current_user_id
 from app.db import repository
+from app.db.query_logs import log_query
 from app.rag import metrics
 from app.rag.qa import answer_question
 from app.rag.retrieval import find_relevant_chunks
+from app.rate_limit import limit_ask, limit_metrics
 from app.schemas import (
     AskRequest,
     AskResponse,
@@ -46,6 +51,17 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(RequestValidationError)
+def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """FastAPI:s vanliga 422-svar, men utan att eka tillbaka indata.
+
+    Ekot skickar tillbaka hela den för långa frågan, och ger 500 när indata är
+    ogiltig Unicode.
+    """
+    errors = [{k: v for k, v in error.items() if k != "input"} for error in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
+
+
 # ---------- Endpoints ----------
 @app.get("/")
 def root():
@@ -73,26 +89,39 @@ def get_company(ticker: str):
     return company
 
 
-@app.post("/api/v1/companies/{ticker}/ask", response_model=AskResponse)
+@app.post(
+    "/api/v1/companies/{ticker}/ask",
+    response_model=AskResponse,
+    dependencies=[Depends(limit_ask)],
+)
 def ask_company(ticker: str, request: AskRequest):
     """Ställer en fråga om ett bolag och får ett källtroget svar."""
-    company = repository.get_company_by_ticker(ticker)
-    if not company:
-        raise HTTPException(status_code=404, detail=f"Bolaget '{ticker}' hittades inte")
+    with log_query(ticker, request.question) as log:
+        company = repository.get_company_by_ticker(ticker)
+        if not company:
+            raise HTTPException(status_code=404, detail=f"Bolaget '{ticker}' hittades inte")
+        log.company_id = company["id"]
 
-    chunks = find_relevant_chunks(request.question, company["id"])
-    if not chunks:
-        raise HTTPException(status_code=404, detail="Inga rapporter indexerade för detta bolag")
+        chunks = find_relevant_chunks(request.question, company["id"])
+        if not chunks:
+            raise HTTPException(status_code=404, detail="Inga rapporter indexerade för detta bolag")
+        log.sources = [
+            Source(page_number=c["page_number"], similarity=c["similarity"])
+            for c in chunks
+        ]
 
-    answer = answer_question(request.question, chunks)
-    sources = [
-        Source(page_number=c["page_number"], similarity=c["similarity"])
-        for c in chunks
-    ]
-    return AskResponse(answer=answer, sources=sources)
+        answer = answer_question(request.question, chunks)
+        log.answer = answer.text
+        return AskResponse(
+            answer=answer.text, sources=log.sources, truncated=answer.truncated
+        )
 
 
-@app.get("/api/v1/companies/{ticker}/metrics", response_model=MetricsResponse)
+@app.get(
+    "/api/v1/companies/{ticker}/metrics",
+    response_model=MetricsResponse,
+    dependencies=[Depends(limit_metrics)],
+)
 def get_company_metrics(ticker: str):
     """Nyckeltal extraherade ur senaste rapporten — alltid med sidhänvisning."""
     company = repository.get_company_by_ticker(ticker)
